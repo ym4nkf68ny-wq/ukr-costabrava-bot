@@ -94,6 +94,7 @@ def check_access():
     """Fails loudly if the token is wrong or the bot can't post to the channel."""
     me = call("getMe", {})["result"]
     chat = call("getChat", {"chat_id": CHAT})["result"]
+    print(f"bot: @{me['username']} | chat: «{chat.get('title')}» | type: {chat.get('type')}")
     member = call("getChatMember", {"chat_id": CHAT, "user_id": me["id"]})["result"]
     can_post = member.get("status") == "creator" or member.get("can_post_messages")
     print(f"bot: @{me['username']} | channel: {chat.get('title')} | status: {member.get('status')}")
