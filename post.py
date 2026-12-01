@@ -1,0 +1,95 @@
+"""Publishes the next due post from queue/ to the Telegram channel.
+
+File names in queue/: YYYY-MM-DD_HHMM_slug.txt (time = Europe/Madrid).
+Optional cover image: same name with .png instead of .txt.
+After publishing, files are moved to posted/.
+At most MAX_PER_RUN posts are sent per run so the channel is never flooded.
+"""
+import json
+import os
+import shutil
+import sys
+import urllib.request
+import uuid
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
+CHAT = os.environ["TELEGRAM_CHANNEL"]  # e.g. @ukr_costabrava
+API = f"https://api.telegram.org/bot{TOKEN}"
+TZ = ZoneInfo("Europe/Madrid")
+MAX_PER_RUN = 1
+CAPTION_LIMIT = 1024
+
+ROOT = Path(__file__).parent
+QUEUE, POSTED = ROOT / "queue", ROOT / "posted"
+
+
+def call(method, fields, files=None):
+    if files:
+        boundary = uuid.uuid4().hex
+        body = b""
+        for k, v in fields.items():
+            body += f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n".encode()
+        for k, path in files.items():
+            body += (f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"; "
+                     f"filename=\"{path.name}\"\r\nContent-Type: image/png\r\n\r\n").encode()
+            body += path.read_bytes() + b"\r\n"
+        body += f"--{boundary}--\r\n".encode()
+        headers = {"Content-Type": f"multipart/form-data; boundary={boundary}"}
+    else:
+        body = json.dumps(fields).encode()
+        headers = {"Content-Type": "application/json"}
+    req = urllib.request.Request(f"{API}/{method}", data=body, headers=headers)
+    with urllib.request.urlopen(req, timeout=60) as r:
+        res = json.load(r)
+    if not res.get("ok"):
+        raise RuntimeError(res)
+    return res
+
+
+def due_posts(now):
+    out = []
+    for f in sorted(QUEUE.glob("*.txt")):
+        try:
+            when = datetime.strptime(f.name[:15], "%Y-%m-%d_%H%M").replace(tzinfo=TZ)
+        except ValueError:
+            print(f"skip (bad name): {f.name}")
+            continue
+        if when <= now:
+            out.append(f)
+    return out
+
+
+def publish(txt):
+    text = txt.read_text(encoding="utf-8").strip()
+    img = txt.with_suffix(".png")
+    if img.exists():
+        if len(text) <= CAPTION_LIMIT:
+            call("sendPhoto", {"chat_id": CHAT, "caption": text}, {"photo": img})
+        else:
+            call("sendPhoto", {"chat_id": CHAT}, {"photo": img})
+            call("sendMessage", {"chat_id": CHAT, "text": text})
+    else:
+        call("sendMessage", {"chat_id": CHAT, "text": text})
+    for f in (txt, img):
+        if f.exists():
+            shutil.move(str(f), POSTED / f.name)
+    print(f"posted: {txt.name}")
+
+
+def main():
+    POSTED.mkdir(exist_ok=True)
+    now = datetime.now(TZ)
+    posts = due_posts(now)[:MAX_PER_RUN]
+    if not posts:
+        print("nothing due")
+        return 0
+    for p in posts:
+        publish(p)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
