@@ -9,14 +9,15 @@ import json
 import os
 import shutil
 import sys
+import urllib.error
 import urllib.request
 import uuid
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
-CHAT = os.environ["TELEGRAM_CHANNEL"]  # e.g. @ukr_costabrava
+TOKEN = os.environ["TELEGRAM_BOT_TOKEN"].strip()
+CHAT = os.environ["TELEGRAM_CHANNEL"].strip()  # e.g. @ukr_costabrava
 API = f"https://api.telegram.org/bot{TOKEN}"
 TZ = ZoneInfo("Europe/Madrid")
 MAX_PER_RUN = 1
@@ -42,8 +43,16 @@ def call(method, fields, files=None):
         body = json.dumps(fields).encode()
         headers = {"Content-Type": "application/json"}
     req = urllib.request.Request(f"{API}/{method}", data=body, headers=headers)
-    with urllib.request.urlopen(req, timeout=60) as r:
-        res = json.load(r)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            res = json.load(r)
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode(errors="replace")
+        if e.code == 404 and method == "getMe":
+            raise SystemExit("ПОМИЛКА: неправильний токен бота. Скопіюй токен з @BotFather ще раз і онови секрет TELEGRAM_BOT_TOKEN.")
+        if "chat not found" in detail:
+            raise SystemExit(f"ПОМИЛКА: канал {CHAT} не знайдено. Перевір секрет TELEGRAM_CHANNEL і що бот доданий у канал.")
+        raise SystemExit(f"ПОМИЛКА Telegram ({method}): {detail}")
     if not res.get("ok"):
         raise RuntimeError(res)
     return res
