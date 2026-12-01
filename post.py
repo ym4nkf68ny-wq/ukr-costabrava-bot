@@ -79,7 +79,19 @@ def publish(txt):
     print(f"posted: {txt.name}")
 
 
+def check_access():
+    """Fails loudly if the token is wrong or the bot can't post to the channel."""
+    me = call("getMe", {})["result"]
+    chat = call("getChat", {"chat_id": CHAT})["result"]
+    member = call("getChatMember", {"chat_id": CHAT, "user_id": me["id"]})["result"]
+    can_post = member.get("status") == "creator" or member.get("can_post_messages")
+    print(f"bot: @{me['username']} | channel: {chat.get('title')} | status: {member.get('status')}")
+    if not can_post:
+        raise SystemExit("Бот не має права публікувати в каналі: зроби його адміном з правом «Публікувати повідомлення».")
+
+
 def main():
+    check_access()
     POSTED.mkdir(exist_ok=True)
     now = datetime.now(TZ)
     posts = due_posts(now)[:MAX_PER_RUN]
