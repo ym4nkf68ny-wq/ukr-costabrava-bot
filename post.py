@@ -50,6 +50,8 @@ def call(method, fields, files=None):
         detail = e.read().decode(errors="replace")
         if e.code == 404 and method == "getMe":
             raise SystemExit("ПОМИЛКА: неправильний токен бота. Скопіюй токен з @BotFather ще раз і онови секрет TELEGRAM_BOT_TOKEN.")
+        if "member list is inaccessible" in detail or "not enough rights" in detail:
+            raise SystemExit(f"ПОМИЛКА: бот не є адміном каналу {CHAT}. Додай його в адміністратори з правом «Публікувати повідомлення».")
         if "chat not found" in detail:
             raise SystemExit(f"ПОМИЛКА: канал {CHAT} не знайдено. Перевір секрет TELEGRAM_CHANNEL і що бот доданий у канал.")
         raise SystemExit(f"ПОМИЛКА Telegram ({method}): {detail}")
