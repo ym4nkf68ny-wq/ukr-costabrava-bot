@@ -102,8 +102,26 @@ def check_access():
         raise SystemExit("Бот не має права публікувати в каналі: зроби його адміном з правом «Публікувати повідомлення».")
 
 
+def record_stats():
+    """Once a day, append the subscriber count to stats.csv."""
+    f = ROOT / "stats.csv"
+    today = datetime.now(TZ).strftime("%Y-%m-%d")
+    if not f.exists():
+        f.write_text("date,subscribers\n", encoding="utf-8")
+    if today in f.read_text(encoding="utf-8"):
+        return
+    n = call("getChatMemberCount", {"chat_id": CHAT})["result"]
+    with f.open("a", encoding="utf-8") as out:
+        out.write(f"{today},{n}\n")
+    print(f"subscribers: {n}")
+
+
 def main():
     check_access()
+    try:
+        record_stats()
+    except (Exception, SystemExit) as e:  # stats must never block posting
+        print(f"stats skipped: {e}")
     POSTED.mkdir(exist_ok=True)
     now = datetime.now(TZ)
     posts = due_posts(now)[:MAX_PER_RUN]
