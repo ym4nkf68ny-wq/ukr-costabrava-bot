@@ -9,6 +9,7 @@ import json
 import os
 import shutil
 import sys
+import time
 import urllib.error
 import urllib.request
 import uuid
@@ -43,21 +44,34 @@ def call(method, fields, files=None):
         body = json.dumps(fields).encode()
         headers = {"Content-Type": "application/json"}
     req = urllib.request.Request(f"{API}/{method}", data=body, headers=headers)
-    try:
-        with urllib.request.urlopen(req, timeout=60) as r:
-            res = json.load(r)
-    except urllib.error.HTTPError as e:
-        detail = e.read().decode(errors="replace")
-        if e.code == 404 and method == "getMe":
-            raise SystemExit("ПОМИЛКА: неправильний токен бота. Скопіюй токен з @BotFather ще раз і онови секрет TELEGRAM_BOT_TOKEN.")
-        if "member list is inaccessible" in detail or "not enough rights" in detail:
-            raise SystemExit(f"ПОМИЛКА: бот не є адміном каналу {CHAT}. Додай його в адміністратори з правом «Публікувати повідомлення».")
-        if "chat not found" in detail:
-            raise SystemExit(f"ПОМИЛКА: канал {CHAT} не знайдено. Перевір секрет TELEGRAM_CHANNEL і що бот доданий у канал.")
-        raise SystemExit(f"ПОМИЛКА Telegram ({method}): {detail}")
+    # Read-only calls are retried on network glitches; send calls are not,
+    # so a post is never published twice.
+    tries = 3 if method.startswith("get") else 1
+    for attempt in range(tries):
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                res = json.load(r)
+            break
+        except urllib.error.HTTPError as e:
+            _explain(method, e)
+        except (urllib.error.URLError, ConnectionError, TimeoutError):
+            if attempt == tries - 1:
+                raise
+            time.sleep(10)
     if not res.get("ok"):
         raise RuntimeError(res)
     return res
+
+
+def _explain(method, e):
+    detail = e.read().decode(errors="replace")
+    if e.code == 404 and method == "getMe":
+        raise SystemExit("ПОМИЛКА: неправильний токен бота. Скопіюй токен з @BotFather ще раз і онови секрет TELEGRAM_BOT_TOKEN.")
+    if "member list is inaccessible" in detail or "not enough rights" in detail:
+        raise SystemExit(f"ПОМИЛКА: бот не є адміном каналу {CHAT}. Додай його в адміністратори з правом «Публікувати повідомлення».")
+    if "chat not found" in detail:
+        raise SystemExit(f"ПОМИЛКА: канал {CHAT} не знайдено. Перевір секрет TELEGRAM_CHANNEL і що бот доданий у канал.")
+    raise SystemExit(f"ПОМИЛКА Telegram ({method}): {detail}")
 
 
 def due_posts(now):
